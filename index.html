@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Alien Hunter JS</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; cursor: none; }
+        #ui { position: absolute; top: 20px; left: 20px; color: #00ff00; pointer-events: none; z-index: 10; text-shadow: 0 0 5px #00ff00; }
+        #crosshair {
+            position: absolute; width: 40px; height: 40px;
+            border: 1px solid #00ff00; border-radius: 50%;
+            transform: translate(-50%, -50%); pointer-events: none; z-index: 100;
+        }
+        #crosshair::before, #crosshair::after {
+            content: ''; position: absolute; background: #00ff00;
+        }
+        #crosshair::before { top: 50%; left: -10px; width: 60px; height: 1px; }
+        #crosshair::after { left: 50%; top: -10px; width: 1px; height: 60px; }
+        
+        #damage-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: red; opacity: 0; pointer-events: none; z-index: 5;
+        }
+        canvas { display: block; }
+        #msg {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: #00ff00; font-size: 40px; font-weight: bold; display: none; text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div style="font-size: 20px;">ELIMINATED: <span id="score">0</span></div>
+    <div>INTEGRITY: <span id="hp">100</span>%</div>
+    <div>ENERGY: <span id="ammo">15</span> / 15</div>
+</div>
+<div id="crosshair"></div>
+<div id="damage-overlay"></div>
+<div id="msg">SYSTEM OFFLINE<br><small>Press F5 to restart</small></div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const damageOverlay = document.getElementById('damage-overlay');
+const scoreEl = document.getElementById('score');
+const hpEl = document.getElementById('hp');
+const ammoEl = document.getElementById('ammo');
+const msgEl = document.getElementById('msg');
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let score = 0;
+let hp = 100;
+let ammo = 15;
+let enemies = [];
+let isReloading = false;
+let frameCount = 0;
+
+window.addEventListener('mousemove', (e) => {
+    document.getElementById('crosshair').style.left = e.clientX + 'px';
+    document.getElementById('crosshair').style.top = e.clientY + 'px';
+});
+
+window.addEventListener('mousedown', (e) => {
+    if (hp <= 0) return;
+    shoot(e.clientX, e.clientY);
+});
+
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyR') reload();
+});
+
+function shoot(mx, my) {
+    if (isReloading || ammo <= 0) return;
+
+    ammo--;
+    updateUI();
+
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        const dist = Math.hypot(mx - e.x, my - e.y);
+        if (dist < e.size) {
+            e.hp -= 40;
+            e.isHit = 5; 
+            if (e.hp <= 0) {
+                enemies.splice(i, 1);
+                score++;
+            }
+            updateUI();
+            return;
+        }
+    }
+}
+
+function reload() {
+    if (isReloading || ammo === 15) return;
+    isReloading = true;
+    updateUI();
+    setTimeout(() => {
+        ammo = 15;
+        isReloading = false;
+        updateUI();
+    }, 1000);
+}
+
+function spawnEnemy() {
+    if (hp <= 0) return;
+    enemies.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        size: 5,
+        hp: 100,
+        isHit: 0,
+        speed: 0.3 + (score * 0.02),
+        seed: Math.random() * 100 // 動きの個別化用
+    });
+    setTimeout(spawnEnemy, Math.max(400, 1500 - score * 20));
+}
+
+function drawAlien(x, y, size, isHit, seed) {
+    ctx.save();
+    ctx.translate(x, y);
+    
+    // ヒット時のフラッシュ
+    ctx.fillStyle = isHit > 0 ? '#fff' : '#003300';
+    ctx.strokeStyle = isHit > 0 ? '#fff' : '#00ff00';
+    ctx.lineWidth = 2;
+
+    // 頭部（不気味な楕円）
+    ctx.beginPath();
+    ctx.ellipse(0, 0, size * 0.7, size, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 目（大きく光る）
+    ctx.fillStyle = '#00ff00';
+    const eyeSize = size / 4;
+    ctx.beginPath();
+    ctx.arc(-size/3, -size/5, eyeSize, 0, Math.PI*2);
+    ctx.arc(size/3, -size/5, eyeSize, 0, Math.PI*2);
+    ctx.fill();
+
+    // 触手のうねうね
+    for(let i=0; i<4; i++) {
+        ctx.beginPath();
+        ctx.moveTo(-size/2 + (i * size/3), size/2);
+        const wave = Math.sin(frameCount * 0.1 + seed + i) * (size/4);
+        ctx.quadraticCurveTo(
